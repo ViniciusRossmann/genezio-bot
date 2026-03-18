@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { execute as joinExecute } from './commands/join';
-
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,

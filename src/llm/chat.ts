@@ -21,13 +21,57 @@ export async function askLLM(
       { role: 'user', content: `${username} perguntou: ${userMessage}` },
     ];
 
-    const response = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
-      messages,
-      tools: TOOLS,
-      max_tokens: 256,
-      temperature: 0.7,
-    });
+    let response;
+    try {
+      response = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        messages,
+        tools: TOOLS,
+        tool_choice: 'auto',
+        max_tokens: 256,
+        temperature: 0.5,
+      });
+    } catch (toolError: unknown) {
+      // Llama sometimes generates malformed tool calls — retry without tools
+      if (toolError instanceof Error && toolError.message?.includes('tool_use_failed')) {
+        console.warn('[llm] Malformed tool call, retrying without tools');
+
+        // Try to parse the failed generation to extract the tool call manually
+        const errorAny = toolError as unknown as Record<string, unknown>;
+        const errorBody = errorAny.error as Record<string, Record<string, string>> | undefined;
+        const failedGen = errorBody?.error?.failed_generation;
+        if (failedGen) {
+          const match = failedGen.match(/<function=(\w+)(.*?)<\/function>/s);
+          if (match) {
+            const toolName = match[1];
+            try {
+              const args = JSON.parse(match[2]);
+              console.log(`[llm] Recovered tool call: ${toolName}(${JSON.stringify(args)})`);
+              const toolResult = await executeTool(toolName, args, channel);
+              console.log(`[llm] Tool result: ${toolResult}`);
+
+              const musicTools = ['play_music', 'skip_music', 'pause_music', 'resume_music', 'stop_music', 'show_queue'];
+              if (musicTools.includes(toolName)) {
+                console.log('[llm] Skipping TTS response for music tool');
+                return null;
+              }
+              return toolResult;
+            } catch {
+              // Could not parse args, fall through to plain response
+            }
+          }
+        }
+
+        response = await groq.chat.completions.create({
+          model: 'llama-3.3-70b-versatile',
+          messages,
+          max_tokens: 256,
+          temperature: 0.5,
+        });
+      } else {
+        throw toolError;
+      }
+    }
 
     const assistantMessage = response.choices[0]?.message;
     if (!assistantMessage) return null;

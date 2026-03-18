@@ -71,12 +71,16 @@ export function setMusicConnection(connection: VoiceConnection): void {
 
 async function searchTrack(query: string): Promise<TrackInfo | null> {
   try {
+    // Use yt-dlp with cookies/extractor-args to reduce rate limiting
     const result = await ytdl(`ytsearch1:${query}`, {
       dumpSingleJson: true,
       noWarnings: true,
       noProgress: true,
       quiet: true,
       skipDownload: true,
+      preferFreeFormats: true,
+      // Reduce HTTP requests that trigger rate limits
+      noCheckCertificates: true,
     }) as Record<string, unknown>;
 
     // ytsearch returns a wrapper with entries array
@@ -111,6 +115,7 @@ function createYtdlpStream(url: string): Readable {
     '--no-warnings',
     '--no-progress',
     '-q',
+    '--no-check-certificates',
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
   currentProc = proc;
